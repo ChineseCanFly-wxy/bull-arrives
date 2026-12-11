@@ -390,6 +390,11 @@ impl Database {
         Ok(())
     }
 
+    pub fn set_setting_if_absent(&self, key: &str, value: &str) -> SqliteResult<bool> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)", params![key, value])? > 0)
+    }
+
     pub fn get_all_settings(&self) -> SqliteResult<Vec<(String, String)>> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare("SELECT key, value FROM settings")?;

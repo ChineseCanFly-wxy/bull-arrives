@@ -19,6 +19,7 @@ import { calculateHoldingMetrics, scaledPriceToDecimal, type Holding } from '@/u
 import MarketTag from './MarketTag.vue';
 import StockDetail from '@/components/detail/StockDetail.vue';
 import AnalysisDialog from '@/components/analysis/AnalysisDialog.vue';
+import { remarkKey, levelsText, readRemarks, saveRemark, initRemark } from '@/utils/stockRemark';
 import { CLEAR_INDEX_DETAIL_KEY } from '@/utils/keys';
 
 const watchlist = useWatchlistStore();
@@ -54,6 +55,55 @@ function openHolding(row: WatchItem) {
  * 走的是同一条路（筛选器传的也是 'auto'）—— 自选股不属于任何筛选策略，
  * 不存在「策略配套规则」可继承，硬套一条反而是错配。
  */
+const showRemarkDialog = ref(false);
+const remarkRow = ref<WatchItem | null>(null);
+const remarkDraft = ref('');
+const remarkBusy = ref(false);
+async function openRemark(row: WatchItem) {
+  cancelPendingRowClick();
+  showCtxMenu.value = false;
+  remarkRow.value = row;
+  try { remarkDraft.value = (await readRemarks())[remarkKey(row.code, row.market)] ?? ''; showRemarkDialog.value = true; }
+  catch (error) { message.error(`读取备注失败：${error}`); }
+}
+async function appendLevels() {
+  const row = remarkRow.value;
+  if (!row || remarkBusy.value) return;
+  remarkBusy.value = true;
+  try {
+    const result = await invoke<StockAnalysis>('analyze_stock', { symbol: row.code, rule: 'auto' });
+    const text = levelsText(result);
+    if (!text) message.warning('分析未返回支撑或压力位');
+    else remarkDraft.value = [remarkDraft.value.trim(), text].filter(Boolean).join('\n');
+  } catch (error) { message.error(`分析失败：${error}`); }
+  finally { remarkBusy.value = false; }
+}
+async function saveCurrentRemark() {
+  const row = remarkRow.value;
+  if (!row) return false;
+  try { await saveRemark(row.code, row.market, remarkDraft.value); showRemarkDialog.value = false; message.success('备注已保存'); return true; }
+  catch (error) { message.error(`保存备注失败：${error}`); return false; }
+}
+async function batchRemarks() {
+  const items = [...watchlist.items];
+  if (!items.length || remarkBusy.value) return;
+  remarkBusy.value = true;
+  let saved = 0, failed = 0, skipped = 0;
+  try {
+    const existing = await readRemarks();
+    for (const item of items) {
+      if (existing[remarkKey(item.code, item.market)] !== undefined) { skipped++; continue; }
+      try {
+        const result = await invoke<StockAnalysis>('analyze_stock', { symbol: item.code, rule: 'auto' });
+        const text = levelsText(result);
+        if (!text) { failed++; continue; }
+        if (await initRemark(item.code, item.market, text)) saved++; else skipped++;
+      } catch { failed++; }
+    }
+    message.info(`分组备注：已设置 ${saved}，已有备注跳过 ${skipped}，失败或无价位 ${failed}`);
+  } catch (error) { message.error(`读取备注失败：${error}`); }
+  finally { remarkBusy.value = false; }
+}
 const showAnalysisDialog = ref(false);
 const analysisRow = ref<WatchItem | null>(null);
 function openAnalysis(row: WatchItem) {
@@ -483,6 +533,7 @@ const ctxOptions = computed(() => {
     : [{ label: '开启监控', key: 'monitor-on', icon: iconMonitorPlay }];
   return [
     { label: '个股分析', key: 'analyze', icon: iconAnalyze },
+    { label: '设置备注', key: 'remark' },
     { label: '设置行情提醒', key: 'alert', icon: iconAlert },
     { type: 'divider' as const, key: 'd0' },
     ...monitorItems,
@@ -502,6 +553,7 @@ const ctxOptions = computed(() => {
 function handleCtxSelect(key: string) {
   switch (key) {
     case 'analyze': if (ctxMenuItem.value) openAnalysis(ctxMenuItem.value); break;
+    case 'remark': if (ctxMenuItem.value) void openRemark(ctxMenuItem.value); break;
     case 'alert': if (ctxMenuItem.value) openAlertSettings(ctxMenuItem.value); break;
     case 'monitor-on': void toggleMonitor(ctxMenuItem.value); break;
     case 'monitor-off': void toggleMonitor(ctxMenuItem.value); break;
@@ -691,9 +743,9 @@ const columns: DataTableColumns<WatchItem> = [
   {
     // ⚠️ 必须 fixed: 'right'：这张表一共 16 列、横向要滚，固定在右边才不会被滚出去。
     // 之前它跟着表格滚，窄窗口下用户根本看不到这里有个「分析」——入口等于不存在。
-    title: '操作', key: 'action', width: 76, align: 'center', fixed: 'right',
+    title: '操作', key: 'action', width: 120, align: 'center', fixed: 'right',
     render(row) {
-      return h(
+      return h('div', [h(NButton, { size: 'tiny', tertiary: true, onClick: (event: MouseEvent) => { event.stopPropagation(); void openRemark(row); } }, { default: () => '备注' }), h(
         NButton,
         {
           size: 'tiny',
@@ -705,7 +757,7 @@ const columns: DataTableColumns<WatchItem> = [
           },
         },
         { default: () => '分析' },
-      );
+      )]);
     }
   },
 ];
@@ -741,6 +793,7 @@ defineExpose({ clearSelection: () => { cancelPendingRowClick(); selectedRow.valu
     </div>
 
     <GroupToolbar />
+    <NButton size="small" secondary :disabled="!watchlist.items.length" :loading="remarkBusy" @click="batchRemarks">一键设置当前分组价位备注</NButton>
 
     <div v-if="watchlist.error" class="error-state" role="alert">
       <p class="error-text">{{ watchlist.error }}</p>
@@ -793,9 +846,15 @@ defineExpose({ clearSelection: () => { cancelPendingRowClick(); selectedRow.valu
       v-model:show="showAnalysisDialog"
       :symbol="analysisRow.code"
       :name="analysisRow.name"
+      :remark-market="analysisRow.market"
       rule="auto"
     />
 
+    <NModal v-model:show="showRemarkDialog" preset="dialog" :title="`备注 · ${remarkRow?.name ?? ''}`" positive-text="保存" negative-text="取消" :on-positive-click="saveCurrentRemark">
+      <p>悬浮行情中停留 3 秒后显示。可以编辑或清空备注。</p>
+      <textarea v-model="remarkDraft" aria-label="股票备注" rows="8" style="width:100%; box-sizing:border-box; padding:8px; resize:vertical" />
+      <NButton size="small" :loading="remarkBusy" @click="appendLevels">追加分析支撑 / 压力位</NButton>
+    </NModal>
     <HoldingDialog v-if="showHoldingDialog" v-model:show="showHoldingDialog" :item="holdingItem" @saved="loadHoldings" />
     <AddStockDialog v-model:show="showAddDialog" />
     <PriceAlertDialog

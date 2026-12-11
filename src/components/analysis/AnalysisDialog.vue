@@ -9,12 +9,14 @@ import { useSettingsStore } from '@/stores/settings';
 import { evaluateBacktest, tradeRuleFocus, tradeRuleLabel, verdictTone } from '@/types/analysis';
 import PriceLevelChart from '@/components/analysis/PriceLevelChart.vue';
 import AgentWorkbench from '@/components/analysis/AgentWorkbench.vue';
+import { levelsText, initRemark } from '@/utils/stockRemark';
 import HelpTooltip from '@/components/common/HelpTooltip.vue';
 
 const props = defineProps<{
   show: boolean;
   symbol: string;
   name: string;
+  remarkMarket?: string;
   /** 技术规则对照；默认按当前形态匹配，不代表模型或策略已获准入。 */
   rule?: string;
 }>();
@@ -22,6 +24,18 @@ const emit = defineEmits<{ 'update:show': [value: boolean] }>();
 
 const store = useAnalysisStore();
 const settings = useSettingsStore();
+// 首次分析时建立默认备注，已有备注不覆盖。
+watch(() => store.analysis, async result => {
+  const market = props.remarkMarket;
+  if (!result || !props.show || !market) return;
+  const code = props.symbol;
+  const text = levelsText(result);
+  if (!text) return;
+  try {
+    await initRemark(code, market, text);
+  } catch (error) { console.error('保存默认价位备注失败', error); }
+});
+
 const importedTeamTask = computed(() => store.interactiveTasks.find(task =>
   task.id === store.importedTeamTaskId && task.team
   && task.context_fingerprint === store.analysis?.agent_context_fingerprint

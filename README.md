@@ -14,7 +14,7 @@
 
 ## 当前版本
 
-当前版本为 **v3.0.12**（2026-10-30）。研究中心模型持仓新增按估值手动模拟卖出；下载请认准 [Releases](https://github.com/ChineseCanFly-wxy/bull-arrives/releases) 中非草稿、非预发布的版本。
+当前版本为 **v3.0.18**（2026-12-11）。自选股支持编辑备注和批量生成支撑压力位，悬浮行情停留 3 秒可查看备注；下载请认准 [Releases](https://github.com/ChineseCanFly-wxy/bull-arrives/releases) 中非草稿、非预发布的版本。
 
 ### v3.0.9 更新
 

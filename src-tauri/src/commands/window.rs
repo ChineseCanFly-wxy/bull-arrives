@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::db::Database;
@@ -351,4 +351,29 @@ mod ticker_size_tests {
         assert_eq!(ticker_height(u32::MAX, 720), 720);
         assert!(ticker_height(5, 800) < ticker_height(6, 800));
     }
+}
+
+#[tauri::command]
+pub fn show_ticker_remark(app: AppHandle, title: String, remark: String) -> Result<(), String> {
+    let popup = app.get_webview_window("ticker-remark").ok_or("备注窗口不存在")?;
+    let ticker = app.get_webview_window("ticker").ok_or("行情窗口不存在")?;
+    let pos = ticker.outer_position().map_err(|e| e.to_string())?;
+    let size = ticker.outer_size().map_err(|e| e.to_string())?;
+    let popup_size = popup.outer_size().map_err(|e| e.to_string())?;
+    if let Some(monitor) = ticker.current_monitor().map_err(|e| e.to_string())? {
+        let area = monitor.work_area();
+        let above = pos.y - popup_size.height as i32 - 8;
+        let y = if above >= area.position.y { above } else { pos.y + size.height as i32 + 8 };
+        let x = pos.x + size.width as i32 - popup_size.width as i32;
+        let (x, y) = clamp_floating_position((x, y), (popup_size.width, popup_size.height), (area.position.x, area.position.y), (area.size.width, area.size.height));
+        popup.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    }
+    popup.emit("ticker-remark-content", serde_json::json!({"title": title, "remark": remark})).map_err(|e| e.to_string())?;
+    crate::apply_nonactivating_tool_window_style(&popup);
+    popup.show().map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub fn hide_ticker_remark(app: AppHandle) -> Result<(), String> {
+    if let Some(popup) = app.get_webview_window("ticker-remark") { popup.hide().map_err(|e| e.to_string())?; }
+    Ok(())
 }

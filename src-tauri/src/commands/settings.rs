@@ -239,6 +239,12 @@ pub async fn scan_local_history(
 }
 
 #[tauri::command]
+pub fn init_stock_remark(db: State<'_, Arc<Database>>, key: String, value: String) -> Result<bool, String> {
+    if !key.starts_with("stock_remark_") { return Err("备注键无效".into()); }
+    db.set_setting_if_absent(&key, &value).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn get_settings(db: State<'_, Arc<Database>>) -> Result<HashMap<String, String>, String> {
     let pairs = db.get_all_settings().map_err(|e| e.to_string())?;
     Ok(pairs.into_iter().collect())

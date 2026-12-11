@@ -9,6 +9,7 @@ import { useQuoteStore } from '@/stores/quote';
 import { useWatchlistStore } from '@/stores/watchlist';
 import { useSettingsStore, SETTING_CHANGED_EVENT, type SettingChangedPayload } from '@/stores/settings';
 import { formatPrice } from '@/utils/format';
+import { remarkKey, readRemarks } from '@/utils/stockRemark';
 import WindowResizeHandle from '@/components/common/WindowResizeHandle.vue';
 
 const quoteStore = useQuoteStore();
@@ -84,6 +85,7 @@ const tickerItems = computed(() =>
     return {
       name: item.name,
       code: item.code,
+      market: item.market,
       price: q?.price ?? null,
       changePct: q?.change_pct ?? null,
     };
@@ -112,6 +114,28 @@ watch(
   { immediate: true, flush: 'post' },
 );
 
+let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+let hoverGeneration = 0;
+function hideRemark() {
+  hoverGeneration++;
+  if (hoverTimer) clearTimeout(hoverTimer);
+  hoverTimer = null;
+  void invoke('hide_ticker_remark').catch(console.error);
+}
+function hoverRemark(item: { code: string; market: string; name: string }) {
+  hideRemark();
+  const generation = hoverGeneration;
+  hoverTimer = setTimeout(async () => {
+    try {
+      const remarks = await readRemarks();
+      if (generation !== hoverGeneration) return;
+      const remark = remarks[remarkKey(item.code, item.market)];
+      if (remark?.trim()) await invoke('show_ticker_remark', { title: item.name, remark });
+    } catch (error) { console.error('显示备注失败', error); }
+  }, 3000);
+}
+onUnmounted(hideRemark);
+watch(() => watchlist.activeGroupId, hideRemark);
 const retryHintVisible = ref(false);
 
 // ── Single-color (stealth) mode ──
@@ -242,7 +266,7 @@ async function showContextMenu() {
     @keydown.space.prevent="handleClick"
     @mousedown="onMouseDown"
     @mouseenter="paused = true"
-    @mouseleave="paused = false"
+    @mouseleave="paused = false; hideRemark()"
     @contextmenu.prevent.stop="showContextMenu"
     @wheel.stop
     @click="handleClick"
@@ -261,7 +285,7 @@ async function showContextMenu() {
       </div>
     </template>
     <template v-else-if="visibleItems.length > 0">
-      <div v-for="item in visibleItems" :key="item.code" class="ticker-row">
+      <div v-for="item in visibleItems" :key="item.code" class="ticker-row" @mouseenter="hoverRemark(item)" @mouseleave="hideRemark">
         <span class="ticker-name">{{ item.name }}</span>
         <span
           v-if="item.price !== null"

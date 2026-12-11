@@ -350,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "bull-arrives"
-version = "3.0.17"
+version = "3.0.18"
 dependencies = [
  "async-trait",
  "chrono",
