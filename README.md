@@ -14,7 +14,7 @@
 
 ## 当前版本
 
-当前版本为 **v3.0.18**（2026-12-11）。自选股支持编辑备注和批量生成支撑压力位，悬浮行情停留 3 秒可查看备注；下载请认准 [Releases](https://github.com/ChineseCanFly-wxy/bull-arrives/releases) 中非草稿、非预发布的版本。
+当前版本为 **v3.0.19**（2026-12-18）。改进 StockDB 更新恢复与研究行情补齐，减少恢复超时和重复更新；下载请认准 [Releases](https://github.com/ChineseCanFly-wxy/bull-arrives/releases) 中非草稿、非预发布的版本。
 
 ### v3.0.9 更新
 

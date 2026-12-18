@@ -15,6 +15,7 @@ import re
 import shutil
 import urllib.parse
 import urllib.request
+import urllib.error
 
 import numpy as np
 
@@ -80,12 +81,23 @@ class Client:
         return value
 
 
+def fetch_daily_batches(client, dates, prefix):
+    rows = []
+    for offset in range(0, len(dates), 5):
+        batch = dates[offset:offset + 5]
+        rows.extend(client.query(f"daily-new-{batch[0]}-{batch[-1]}-{prefix}", "vals", "日k", "qz:" + prefix, f"fwz:{batch[0]},{batch[-1]}"))
+    return rows
+
+
 def fetch_index(as_of, output):
     params = urllib.parse.urlencode({"param": f"sh000300,day,,{as_of},320,qfq"})
     url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?" + params
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://gu.qq.com/"})
-    with urllib.request.urlopen(request, timeout=20) as response:
-        payload = response.read(4 * 1024 * 1024 + 1)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            payload = response.read(4 * 1024 * 1024 + 1)
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise ValueError(f"沪深300指数行情请求失败：{error}") from error
     if len(payload) > 4 * 1024 * 1024:
         raise ValueError("指数响应过大")
     value = json.loads(payload)
@@ -186,8 +198,11 @@ def sync_boundary_revisions(original, codes, metadata, boundary_map, ci):
             if field == "is_st":
                 raise ValueError("边界ST标记被修订，停止延续：" + code)
             if not (math.isfinite(prior) and math.isfinite(now)):
-                if field in ("pe_ttm", "pb") and not strict:
-                    changes.append((c, field, now))
+                if field in ("pe_ttm", "pb") and (not strict or (not math.isfinite(prior) and math.isfinite(now))):
+                    # Online fallback has no certified valuation fields. Keep
+                    # that boundary untouched when returning to StockDB.
+                    if not strict:
+                        changes.append((c, field, now))
                     continue
                 raise ValueError("冻结边界行情被修订或跨源不一致：" + code + "/" + field)
             if strict:
@@ -374,9 +389,10 @@ def refresh_stockdb(args):
     merged_index = extend_index(original_index, live_index, cutoff, requested)
     new_dates = [day(r["date"]) for r in merged_index if day(r["date"]) > cutoff]
     daily, boundary = [], []
-    start = int((dt.datetime.strptime(str(cutoff), "%Y%m%d").date() + dt.timedelta(days=1)).strftime("%Y%m%d"))
     for prefix in ("0", "3", "6"):
-        daily.extend(client.query("daily-new-" + prefix, "vals", "日k", "qz:" + prefix, f"fwz:{start},{requested}"))
+        # Bound each response while still checking all expected sessions below.
+        # A long gap can exceed the per-response safety limit even for one prefix.
+        daily.extend(fetch_daily_batches(client, new_dates, prefix))
         boundary.extend(client.query("daily-boundary-" + prefix, "vals", "日k", "qz:" + prefix, "key:" + str(cutoff)))
     expected = {(str(r["code"]), day(r["date"])) for r in probe if STOCK.fullmatch(str(r.get("code", "")))}
     if expected != {(str(r["code"]), day(r["date"])) for r in daily if STOCK.fullmatch(str(r.get("code", ""))) and day(r["date"]) == requested}:
@@ -443,7 +459,7 @@ def refresh(args):
     try:
         return recent_market_fallback.refresh(args,error,digest,read_index,write_json)
     except Exception as failure:
-        raise ValueError(f"StockDB及近期行情备用均未取得合格日线；StockDB：{error}；行情备用：{failure}") from failure
+        raise ValueError(f"StockDB及近期行情备用均未取得合格日线；StockDB刷新流程：{error}；行情备用：{failure}") from failure
 
 
 def self_check():

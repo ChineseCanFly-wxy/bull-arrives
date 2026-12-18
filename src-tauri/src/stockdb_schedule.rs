@@ -214,6 +214,9 @@ pub fn claim(
         record.running_owner = Some(std::process::id());
         record.last_attempt_day = Some(day(now));
         record.last_attempt_at = Some(now.to_rfc3339());
+        // A previous attempt's completion must not make this one look finished
+        // if the process is interrupted before finish() records its result.
+        record.last_finished_at = None;
         Ok(true)
     })
 }
@@ -417,6 +420,22 @@ mod tests {
         let tomorrow = at(9, 0) + chrono::Duration::days(1);
         assert!(claim(&db, &cfg(), tomorrow, true, false).unwrap());
         assert_eq!(db.stockdb_update_record().unwrap().failures, 0);
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_retry_does_not_inherit_previous_completion() {
+        let root = std::env::temp_dir().join(format!("bull-stockdb-retry-interrupted-{}", uuid::Uuid::new_v4()));
+        let db = Database::open(root.clone()).unwrap();
+        let first = at(9, 0);
+        assert!(claim(&db, &cfg(), first, false, false).unwrap());
+        finish(&db, first, at(9, 2), Err("网络失败".into())).unwrap();
+        assert!(claim(&db, &cfg(), at(9, 32), false, false).unwrap());
+        assert!(db.stockdb_update_record().unwrap().last_finished_at.is_none());
+        db.change_stockdb_update_record(|record| { record.running_owner = Some(u32::MAX); Ok(()) }).unwrap();
+        assert!(!claim(&db, &cfg(), at(10, 10), false, false).unwrap());
+        assert!(!claim(&db, &cfg(), at(19, 0), false, false).unwrap());
         drop(db);
         std::fs::remove_dir_all(root).unwrap();
     }

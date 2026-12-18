@@ -194,7 +194,8 @@ impl UpdateService for LocalUpdateService<'_> {
                 // remains external, including when the application is exiting.
                 let pid = previous.restore(&self.endpoint).await?;
                 let config = LocalHistoryConfig { base_url: self.manager.service_url(), timeout: Duration::from_secs(1) };
-                for _ in 0..30 {
+                let deadline = std::time::Instant::now() + Duration::from_secs(90);
+                while std::time::Instant::now() < deadline {
                     if history::probe(&config).await.is_ok() {
                         local_service::confirm_listener(&self.engine, &self.endpoint, pid)?;
                         self.manager.set_status(|status| {
@@ -537,7 +538,8 @@ impl StockDbManager {
             base_url: self.service_url(),
             timeout: Duration::from_secs(1),
         };
-        for _ in 0..30 {
+        let deadline = std::time::Instant::now() + Duration::from_secs(90);
+        while std::time::Instant::now() < deadline {
             {
                 let mut runtime = self.runtime.lock().unwrap_or_else(|e| e.into_inner());
                 if runtime.shutting_down {

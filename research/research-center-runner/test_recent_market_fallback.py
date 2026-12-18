@@ -13,6 +13,18 @@ import refresh_market as stock
 
 
 class FallbackTests(unittest.TestCase):
+    def test_stockdb_long_gap_is_queried_in_bounded_session_batches(self):
+        class Client:
+            def __init__(self): self.calls = []
+            def query(self, label, command, table, key1, key2):
+                self.calls.append((label, command, table, key1, key2))
+                return [key2]
+        client = Client()
+        dates = [20261201, 20261202, 20261203, 20261204, 20261207, 20261208, 20261209]
+        self.assertEqual(stock.fetch_daily_batches(client, dates, "6"), ["fwz:20261201,20261207", "fwz:20261208,20261209"])
+        self.assertEqual([call[3] for call in client.calls], ["qz:6", "qz:6"])
+        self.assertNotEqual(client.calls[0][0], client.calls[1][0])
+
     def original(self, count=3):
         codes=[f"{i:06d}" for i in range(1,count+1)]
         if count==3: codes=["000001","600000","300001"]

@@ -62,7 +62,7 @@ def pack(source, output):
     return result
 
 
-def extract(archive_path, output, files):
+def extract(archive_path, output, files, overlays=()):
     with zipfile.ZipFile(archive_path) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)) or set(names) != set(files):
@@ -77,7 +77,9 @@ def extract(archive_path, output, files):
             destination.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(info) as source, destination.open("xb") as target:
                 shutil.copyfileobj(source, target)
-    verify(output, files)
+    # The locked archive authenticates its own contents. Program sources can
+    # change independently of frozen model data and are overlaid below.
+    verify(output, {name: sha for name, sha in files.items() if name not in overlays})
 
 
 def runtime_python(root, arch=None):
@@ -93,7 +95,10 @@ def prepare(archive_path, output):
         raise ValueError("research staging already exists; use a fresh target directory")
     files = expected_files(ROOT)
     output.mkdir(parents=True)
-    extract(archive_path, output, files)
+    extract(archive_path, output, files, PROGRAMS)
+    for name in PROGRAMS:
+        shutil.copyfile(ROOT/name, output/name)
+    verify(output, files)
     os.environ.setdefault("UV_CACHE_DIR", str(ROOT/"src-tauri/target/uv-cache"))
     os.environ["UV_PYTHON_INSTALL_BIN"] = "0"
     os.environ["UV_PYTHON_INSTALL_REGISTRY"] = "0"
@@ -130,6 +135,10 @@ def self_check():
         wanted = {"research/test.json": hashlib.sha256(b"valid").hexdigest()}
         extract(archive, base/"out", wanted)
         assert (base/"out/research/test.json").read_text() == "valid"
+        updated = {"research/test.json": hashlib.sha256(b"new program").hexdigest()}
+        extract(archive, base/"overlay", updated, updated)
+        (base/"overlay/research/test.json").write_bytes(b"new program")
+        verify(base/"overlay", updated)
         for extra in ("research/private.db", "../secret", "research/test.json"):
             with zipfile.ZipFile(base/"bad.zip", "w") as output:
                 output.writestr("research/test.json", "valid")
