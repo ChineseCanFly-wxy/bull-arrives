@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       verify_run:
-        description: '已有 Windows 和 macOS 构建成功的运行编号，仅重试验包发布；留空正常构建'
+        description: '已有 Windows 构建成功的运行编号，仅重试验包发布；留空正常构建'
         required: false
         default: ''
         type: string
@@ -60,7 +60,7 @@ jobs:
           test "$(jq -r .path "$RUNNER_TEMP/source-run.json")" = '.github/workflows/release.yml'
           test "$(jq -r .status "$RUNNER_TEMP/source-run.json")" = completed
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFY_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/source-jobs.json"
-          for platform in windows-latest macos-latest; do
+          for platform in windows-latest; do
             test "$(jq --arg prefix "build ($platform," '[.jobs[] | select(.name | startswith($prefix)) | select(.conclusion == "success")] | length' "$RUNNER_TEMP/source-jobs.json")" = 1
           done
       - name: Check updater signing configuration
@@ -101,8 +101,6 @@ jobs:
         include:
           - platform: windows-latest
             args: --target x86_64-pc-windows-msvc --bundles nsis --ci -- --locked
-          - platform: macos-latest
-            args: --target universal-apple-darwin --bundles app,dmg --ci -- --locked
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -127,9 +125,6 @@ jobs:
             ~/.local/share/tauri
             ~/AppData/Local/Temp/.tauri
           key: tauri-tools-${{ matrix.platform }}
-      - name: Install macOS Rust targets
-        if: matrix.platform == 'macos-latest'
-        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

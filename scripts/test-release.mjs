@@ -76,13 +76,13 @@ try {
   const folder = resolve(work, 'assets'); mkdirSync(folder);
   const notes = '## v2.2.7\n\n### 修复\n- 本次修复';
   const repository = 'example/bull-arrives', tag = 'v2.2.7';
-  const files = ['BullArrives_2.2.7_x64-setup.exe', 'BullArrives_2.2.7_x64-portable.zip', 'BullArrives.dmg', 'BullArrives.app.tar.gz'];
+  const files = ['BullArrives_2.2.7_x64-setup.exe', 'BullArrives_2.2.7_x64-portable.zip'];
   const signature = Buffer.from('synthetic-minisign-placeholder-for-boundary-test-only').toString('base64');
   const updater = { version: '2.2.7', notes, pub_date: '2026-10-02T00:00:00Z', platforms: {} };
-  for (const [key, name] of [['windows-x86_64', files[0]], ['darwin-x86_64', files[3]], ['darwin-aarch64', files[3]]])
+  for (const [key, name] of [['windows-x86_64', files[0]]])
     updater.platforms[key] = { signature, url: 'https://github.com/' + repository + '/releases/download/' + tag + '/' + name };
   for (const file of files) writeFileSync(resolve(folder, file), 'synthetic-' + file);
-  for (const file of [files[0], files[3]]) { writeFileSync(resolve(folder, file + '.sig'), signature); files.push(file + '.sig'); }
+  for (const file of [files[0]]) { writeFileSync(resolve(folder, file + '.sig'), signature); files.push(file + '.sig'); }
   writeFileSync(resolve(folder, 'latest.json'), JSON.stringify(updater)); files.push('latest.json');
   const release = { tag_name: tag, prerelease: false, draft: true, body: notes, assets: files.map(name => {
     const content = readFileSync(resolve(folder, name)); return { name, size: content.length, state: 'uploaded', digest: 'sha256:' + createHash('sha256').update(content).digest('hex') };
@@ -93,9 +93,7 @@ try {
   assert.doesNotThrow(() => verifyRelease({ ...release, draft: false }, folder, { ...options, published: true }));
   assert.throws(() => verifyRelease({ ...release, body: 'wrong notes' }, folder, options), /说明/);
   assert.throws(() => verifyRelease({ ...release, assets: release.assets.filter(a => !a.name.endsWith('portable.zip')) }, folder, options), /缺少/);
-  assert.throws(() => verifyRelease({ ...release, assets: release.assets.filter(a => !a.name.endsWith('.dmg')) }, folder, options), /macOS产物不完整/);
   assert.throws(() => verifyRelease({ ...release, assets: release.assets.filter(a => !a.name.endsWith('setup.exe')) }, folder, options), /缺少/);
-  assert.throws(() => verifyRelease({ ...release, assets: release.assets.filter(a => a.name !== 'BullArrives.app.tar.gz.sig') }, folder, options), /签名附件缺失/);
   assert.throws(() => verifyRelease({ ...release, assets: release.assets.concat(release.assets[0]) }, folder, options), /重复/);
   const saveUpdater = () => {
     const content = JSON.stringify(updater);
@@ -104,7 +102,7 @@ try {
       size: Buffer.byteLength(content), digest: 'sha256:' + createHash('sha256').update(content).digest('hex'),
     });
   };
-  for (const key of ['windows-x86_64', 'darwin-x86_64', 'darwin-aarch64']) {
+  for (const key of ['windows-x86_64']) {
     const item = updater.platforms[key];
     delete updater.platforms[key]; saveUpdater();
     assert.throws(() => verifyRelease(release, folder, options), /更新平台或签名内容缺失/);
