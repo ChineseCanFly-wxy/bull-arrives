@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { root, checkRelease, json } from './check-release.mjs';
 
+const normalizedNotes = value => value?.replace(/\r\n/g, '\n').trim();
+
 export function verifyRelease(release, folder, { tag, repository, notes, published = false }) {
   if (release.tag_name !== tag || release.prerelease) throw new Error('Release标签/正式版本状态不符');
   if (release.draft !== !published) throw new Error(published ? 'Release尚未正式发布' : '只允许核验草稿，拒绝覆盖已发布版本');
-  if (release.body?.trim() !== notes.trim()) throw new Error('Release更新说明与源码CHANGELOG不一致');
+  if (normalizedNotes(release.body) !== normalizedNotes(notes)) throw new Error('Release更新说明与源码CHANGELOG不一致');
   const version = tag.replace(/^v/, '');
   const assets = release.assets ?? [];
   const names = new Set(assets.map(a => a.name));
@@ -28,7 +30,7 @@ export function verifyRelease(release, folder, { tag, repository, notes, publish
     if (asset.name !== 'SHA256SUMS.txt') lines.push(digest + '  ' + asset.name);
   }
   const updater = JSON.parse(readFileSync(resolve(folder, 'latest.json'), 'utf8'));
-  if (updater.version?.replace(/^v/, '') !== version || updater.notes?.trim() !== notes.trim()) throw new Error('latest.json版本或更新说明不符');
+  if (updater.version?.replace(/^v/, '') !== version || normalizedNotes(updater.notes) !== normalizedNotes(notes)) throw new Error('latest.json版本或更新说明不符');
   if (!Number.isFinite(Date.parse(updater.pub_date))) throw new Error('latest.json缺少有效发布日期');
   for (const key of ['windows-x86_64']) {
     const item = updater.platforms?.[key];

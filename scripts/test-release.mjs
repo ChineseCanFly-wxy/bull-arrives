@@ -89,6 +89,7 @@ try {
   }) };
   const options = { tag, repository, notes };
   assert.match(verifyRelease(release, folder, options), /latest\.json/);
+  assert.doesNotThrow(() => verifyRelease({ ...release, body: notes.replaceAll('\n', '\r\n') }, folder, { ...options, notes: notes.replaceAll('\n', '\r\n') }));
   assert.throws(() => verifyRelease({ ...release, draft: false }, folder, options), /草稿/);
   assert.doesNotThrow(() => verifyRelease({ ...release, draft: false }, folder, { ...options, published: true }));
   assert.throws(() => verifyRelease({ ...release, body: 'wrong notes' }, folder, options), /说明/);
